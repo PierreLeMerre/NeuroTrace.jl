@@ -74,7 +74,15 @@ function main()
 
     Base.invokelatest(add_probes!, ax, probes; color = :black, linewidth = 5)
 
-    display(fig)
+    screen = display(fig)
+
+    # When run as a script (`julia scripts/Brain3D.jl`) Julia would exit right
+    # after display() and close the window — block until the user closes it.
+    # In the REPL / VS Code the window stays open on its own.
+    if !isinteractive()
+        println("Close the 3D window to exit.")
+        wait(screen)
+    end
 end
 
 Base.invokelatest(main)

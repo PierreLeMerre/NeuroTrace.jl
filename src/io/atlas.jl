@@ -234,6 +234,23 @@ function filter_units(units::Vector{UnitInfo},
                         regions         = collect(expanded))
 end
 
+"""
+    unit_keep_masks(units, cfg, atlas) -> Vector{BitVector}
+
+Atlas-aware keep-masks: same criteria as `filter_units(units, cfg, atlas)`.
+"""
+function unit_keep_masks(units::Vector{UnitInfo},
+                         cfg::NTConfig,
+                         atlas::RegionAtlas)::Vector{BitVector}
+    expanded = Set{String}()
+    for parent in cfg.regions
+        union!(expanded, descendants(atlas, parent))
+    end
+    return unit_keep_masks(units;
+                           min_firing_rate = cfg.min_firing_rate,
+                           regions         = collect(expanded))
+end
+
 # ---------------------------------------------------------------------------
 # Minimal quoted-CSV parser  (stdlib only — no CSV.jl needed)
 # ---------------------------------------------------------------------------

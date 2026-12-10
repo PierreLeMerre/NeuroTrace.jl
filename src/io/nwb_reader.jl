@@ -18,7 +18,7 @@ export load, read_ragged, NWBSession, SpikeUnits, ElectricalSeries,
        NTConfig, load_config,
        RegionAtlas, RegionNode, load_atlas, descendants,
        region_display_labels, region_color_map,
-       ProbeInfo, load_probes
+       ProbeInfo, load_probes, load_unit_ccf, unit_keep_masks
 
 # ---------------------------------------------------------------------------
 # Data types
@@ -478,7 +478,29 @@ units = filter_units(units, cfg)   # apply both filters from config
 function filter_units(units::Vector{UnitInfo};
                       min_firing_rate::Real    = 0.0,
                       regions::Vector{String}  = String[])::Vector{UnitInfo}
-    result = map(units) do ui
+    masks  = unit_keep_masks(units; min_firing_rate, regions)
+    result = map(zip(units, masks)) do (ui, keep)
+        n_kept = sum(keep)
+        n_kept < length(keep) &&
+            println("  $(ui.session_id): kept $n_kept / $(length(keep)) units after filtering")
+        UnitInfo(ui.spike_times[keep], ui.regions[keep], ui.depths[keep], ui.session_id)
+    end
+
+    # Drop sessions where every unit was filtered out
+    return filter(ui -> !isempty(ui.spike_times), result)
+end
+
+"""
+    unit_keep_masks(units; min_firing_rate, regions) -> Vector{BitVector}
+
+Same criteria as `filter_units`, but return one keep-mask per session instead
+of filtered copies — useful to filter per-unit data loaded separately
+(e.g. `load_unit_ccf`) in exactly the same way.  Sessions are never dropped.
+"""
+function unit_keep_masks(units::Vector{UnitInfo};
+                         min_firing_rate::Real    = 0.0,
+                         regions::Vector{String}  = String[])::Vector{BitVector}
+    map(units) do ui
         n = length(ui.spike_times)
         keep = trues(n)
 
@@ -486,7 +508,7 @@ function filter_units(units::Vector{UnitInfo};
         if min_firing_rate > 0
             all_spk = vcat(ui.spike_times...)
             dur     = isempty(all_spk) ? 1.0 :
-                      max(all_spk[end] - all_spk[1], 1.0)
+                      max(maximum(all_spk) - minimum(all_spk), 1.0)
             for u in 1:n
                 keep[u] &= (length(ui.spike_times[u]) / dur) >= min_firing_rate
             end
@@ -498,16 +520,8 @@ function filter_units(units::Vector{UnitInfo};
                 keep[u] &= ui.regions[u] ∈ regions
             end
         end
-
-        n_kept = sum(keep)
-        n_kept < n &&
-            println("  $(ui.session_id): kept $n_kept / $n units after filtering")
-
-        UnitInfo(ui.spike_times[keep], ui.regions[keep], ui.depths[keep], ui.session_id)
+        keep
     end
-
-    # Drop sessions where every unit was filtered out
-    return filter(ui -> !isempty(ui.spike_times), result)
 end
 
 # Convenience overload: unpack directly from an NTConfig
@@ -574,9 +588,10 @@ Extract electrode positions and region labels from one NWB file **or** from
 every `.nwb` file inside a directory.  Returns one `ProbeInfo` per probe
 per file.
 
-Positions are read from `general/extracellular_ephys/electrodes/x`, `y`, `z`
-and are returned **as-is** (no scaling).  Pass the result to `add_probes!`
-with the matching `coord_scale` keyword to convert to CCF µm.
+Positions are read from the `AP`/`DV`/`ML` electrode columns (bregma-relative;
+units — mm, 10 µm or µm — and DV sign are auto-detected) and converted to CCF µm.
+If those are absent, raw `x`/`y`/`z` columns are returned as-is.  Sites with
+NaN coordinates are dropped.
 
 If x/y/z columns are absent the file is silently skipped (an informational
 message is printed), so the function is safe to call on files recorded with
@@ -594,6 +609,32 @@ function load_probes(path::AbstractString)::Vector{ProbeInfo}
         append!(result, _load_probes_file(f))
     end
     return result
+end
+
+"""
+    load_unit_ccf(path) -> Vector{Matrix{Float64}}
+
+Allen CCF position (µm; columns x = AP, y = DV, z = ML) of every unit, taken
+from its main electrode.  Returns one `n_units × 3` matrix per NWB file, in the
+same file and unit order as `load_units(path)`.  Rows are NaN for units whose
+electrode has no coordinates (and the whole matrix is NaN for files without
+any coordinate columns).
+
+# Example
+```julia
+units = load_units(cfg.data_path)
+pos   = load_unit_ccf(cfg.data_path)   # pos[s][u, :] ↔ units[s].spike_times[u]
+```
+"""
+function load_unit_ccf(path::AbstractString)::Vector{Matrix{Float64}}
+    map(_nwb_files(path)) do f
+        h5open(f, "r") do fid
+            grp     = fid["general/extracellular_ephys/electrodes"]
+            main_ch = Int.(read(fid["units/electrodes"])) .+ 1
+            xyz     = _electrode_ccf_um(grp, f)
+            isnothing(xyz) ? fill(NaN, length(main_ch), 3) : xyz[main_ch, :]
+        end
+    end
 end
 
 # ---------- private helpers -------------------------------------------------
@@ -653,43 +694,73 @@ function _load_events_file(filepath::AbstractString,
     end
 end
 
+"""
+    _electrode_ccf_um(grp, filepath) -> Union{Matrix{Float64}, Nothing}
+
+Convert the electrode-table coordinates of one NWB file to an `n_electrodes × 3`
+matrix of Allen CCF µm (columns x = AP, y = DV, z = ML).  Returns `nothing`
+when the table has neither AP/DV/ML nor x/y/z columns.  NaN rows are kept.
+"""
+function _electrode_ccf_um(grp, filepath::AbstractString)
+    _col(name) = haskey(grp, name) ? Float64.(read(grp[name])) : nothing
+
+    # ── Coordinates ──────────────────────────────────────────────────────
+    # Case 1: AP / DV / ML columns (mm relative to bregma, CCFv3 convention).
+    #   CCF voxel (10 µm) = bregma_voxel ± coord × scale, then × 10 → µm
+    #   Bregma in 10 µm CCF voxels: AP=540, DV=65, ML=570
+    #   CCF axes: x = AP (grows posterior), y = DV (grows ventral), z = ML.
+    #
+    #   Units are auto-detected from magnitude (a mouse brain spans
+    #   < ~13 mm, so values > 20 cannot be mm):
+    #     max|coord| ≤ 20   → mm          (scale 100)
+    #     max|coord| ≤ 2000 → 10 µm units (scale 1)    e.g. Musall data
+    #     otherwise         → µm          (scale 0.1)
+    #   AP: positive = anterior  → CCF x decreases.
+    #   DV: sign auto-detected — if most sites are > 0 the column is a
+    #       depth (positive = ventral), otherwise positive = dorsal.
+    ap_raw = _col("AP")
+    dv_raw = _col("DV")
+    ml_raw = _col("ML")
+
+    # Case 2: standard NWB x / y / z columns (units unknown — stored raw).
+    x_raw = _col("x")
+    y_raw = _col("y")
+    z_raw = _col("z")
+
+    if !isnothing(ap_raw) && !isnothing(dv_raw) && !isnothing(ml_raw)
+        bregma_ap, bregma_dv, bregma_ml = 540.0, 65.0, 570.0
+        fin = filter(isfinite, vcat(ap_raw, dv_raw, ml_raw))
+        maxabs = isempty(fin) ? 0.0 : maximum(abs, fin)
+        scale, unit = maxabs <= 20   ? (100.0, "mm")    :
+                      maxabs <= 2000 ? (1.0,   "10 µm") :
+                                       (0.1,   "µm")
+        dv_fin  = filter(isfinite, dv_raw)
+        dv_sign = (!isempty(dv_fin) && median(dv_fin) > 0) ? 1.0 : -1.0
+        x_um = (bregma_ap .- ap_raw .* scale)           .* 10.0
+        y_um = (bregma_dv .+ dv_raw .* (dv_sign*scale)) .* 10.0
+        z_um = (bregma_ml .+ ml_raw .* scale)           .* 10.0
+        i1 = findfirst(isfinite, x_um)
+        ex = isnothing(i1) ? "no finite coordinates" :
+             "units=$unit, DV+=$(dv_sign > 0 ? "ventral" : "dorsal"), " *
+             "AP=$(round(ap_raw[i1],digits=3)) → x=$(round(Int,x_um[i1])) µm"
+        println("  $(basename(filepath)): AP/DV/ML → CCF µm  ($ex)")
+        return hcat(x_um, y_um, z_um)
+
+    elseif !isnothing(x_raw) && !isnothing(y_raw) && !isnothing(z_raw)
+        println("  $(basename(filepath)): x/y/z columns (raw — units unverified, " *
+                "x=$(round(x_raw[something(findfirst(isfinite, x_raw), 1)],digits=4)))")
+        return hcat(x_raw, y_raw, z_raw)
+
+    end
+    return nothing
+end
+
 function _load_probes_file(filepath::AbstractString)::Vector{ProbeInfo}
     h5open(filepath, "r") do fid
         grp = fid["general/extracellular_ephys/electrodes"]
 
-        _col(name) = haskey(grp, name) ? Float64.(read(grp[name])) : nothing
-
-        # ── Coordinates ──────────────────────────────────────────────────────
-        # Case 1: AP / DV / ML columns (mm relative to bregma, CCFv3 convention).
-        #   CCF µm = (bregma_voxel + coord_mm × ±100) × 10
-        #   DV is negated: positive anatomy (dorsal) → positive CCF (ventral).
-        #   Bregma in 10 µm CCF voxels: AP=540, DV=65, ML=570
-        ap_raw = _col("AP")
-        dv_raw = _col("DV")
-        ml_raw = _col("ML")
-
-        # Case 2: standard NWB x / y / z columns (units unknown — stored raw).
-        x_raw = _col("x")
-        y_raw = _col("y")
-        z_raw = _col("z")
-
-        local xyz_all::Matrix{Float64}
-
-        if !isnothing(ap_raw) && !isnothing(dv_raw) && !isnothing(ml_raw)
-            bregma_ap, bregma_dv, bregma_ml = 540.0, 65.0, 570.0
-            x_um = (bregma_ap .+ ap_raw .*  100.0) .* 10.0
-            y_um = (bregma_dv .+ dv_raw .* -100.0) .* 10.0
-            z_um = (bregma_ml .+ ml_raw .*  100.0) .* 10.0
-            xyz_all = hcat(x_um, y_um, z_um)
-            println("  $(basename(filepath)): AP/DV/ML (mm) → CCF µm  " *
-                    "(AP=$(round(ap_raw[1],digits=3)) → x=$(round(Int,x_um[1])) µm)")
-
-        elseif !isnothing(x_raw) && !isnothing(y_raw) && !isnothing(z_raw)
-            xyz_all = hcat(x_raw, y_raw, z_raw)
-            println("  $(basename(filepath)): x/y/z columns (raw — units unverified, " *
-                    "x=$(round(x_raw[1],digits=4)))")
-
-        else
+        xyz_all = _electrode_ccf_um(grp, filepath)
+        if isnothing(xyz_all)
             avail = join(sort(keys(grp)), ", ")
             error("$(basename(filepath)): no probe coordinate columns found.\n" *
                   "  Expected: AP+DV+ML  or  x+y+z\n" *
@@ -716,9 +787,30 @@ function _load_probes_file(filepath::AbstractString)::Vector{ProbeInfo}
         end
 
         # ── Split by probe ────────────────────────────────────────────────────
+        # Sites without histology (NaN/Inf coordinates) cannot be placed in
+        # CCF space — drop them, and skip probes left with no valid sites.
+        valid = vec(all(isfinite, xyz_all; dims=2))
+        if !any(valid)
+            println("  $(basename(filepath)): no electrodes with finite coordinates — skipped")
+            return ProbeInfo[]
+        end
+
+        # Warn if sites land far outside the CCF volume (≈13.2 × 8.0 × 11.4 mm)
+        # — a sign that the coordinate convention was misread.
+        vx = xyz_all[valid, :]
+        if any(vx[:, 1] .< -2000 .|| vx[:, 1] .> 15200 .||
+               vx[:, 2] .< -2000 .|| vx[:, 2] .> 10000 .||
+               vx[:, 3] .< -2000 .|| vx[:, 3] .> 13400)
+            @warn "$(basename(filepath)): some sites fall far outside the CCF brain volume — check AP/DV/ML units/convention"
+        end
+
         probes = ProbeInfo[]
         for pid in unique(probe_ids)
-            mask = probe_ids .== pid
+            mask = (probe_ids .== pid) .& valid
+            if !any(mask)
+                println("    $pid: no channels with finite coordinates — skipped")
+                continue
+            end
             push!(probes, ProbeInfo(
                 basename(filepath),
                 pid,

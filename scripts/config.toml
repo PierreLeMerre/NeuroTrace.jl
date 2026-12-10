@@ -10,7 +10,7 @@
 
 # data_path = "/Volumes/MorseSSD/NPX_Database/frozen_Aversion_Nat_Submission/216300_20200518-probe0.nwb"
 
-data_path = "/Volumes/MorseSSD/NPX_External_Databases/Arthur_Lefevre/NWB"
+data_path = "/Volumes/MorseSSD/NPX_External_Databases/Musall/NWB/"
 
 # other options
 # data_path = "/Volumes/T7/NWB_Joana/NWB/"   # ← whole folder
@@ -91,6 +91,11 @@ region_colors = []
 
 # Transparency of region meshes (0 = invisible, 1 = opaque).
 brain_alpha = 0.15
+
+# ── PFC flatmap (PFC_flatmap.jl) ──────────────────────────────────────────────
+# Folder holding anno_U_filled.nrrd, anno_V_filled.nrrd and flatmap_PFC_template.svg
+# (from the Allen_CCF_Julia repo).
+flatmap_path = "/Users/pierre/Documents/Julia/Allen_CCF_Julia/utils"
 
 # ── Figure saving ─────────────────────────────────────────────────────────────
 # Directory where figures are saved.  Leave empty to only display, not save.
