@@ -416,12 +416,17 @@ function load_config(path::AbstractString)::NTConfig
     # Events: prefer [[events]] array-of-tables; fall back to legacy event_path key
     events = EventSpec[]
     if haskey(d, "events")
-        for ev in d["events"]
+        for (i, ev) in enumerate(d["events"])
+            label = get(ev, "label", "event$i")
+            start = strip(get(ev, "start", ""))
+            isempty(start) &&
+                error("config.toml: [[events]] block #$i ('$label') is missing a 'start' " *
+                      "HDF5 path.  Add:  start = \"path/in/nwb/file\"")
             push!(events, EventSpec(
-                get(ev, "label", "event"),
-                get(ev, "start", ""),
-                get(ev, "stop",  ""),
-                get(ev, "color", "black"),
+                label,
+                start,
+                strip(get(ev, "stop",  "")),
+                strip(get(ev, "color", "black")),
             ))
         end
     elseif haskey(d, "event_path")
@@ -657,34 +662,87 @@ end
 
 function _load_units_file(filepath::AbstractString)::UnitInfo
     h5open(filepath, "r") do fid
-        spk_times  = read_ragged(fid, "units/spike_times",
-                                       "units/spike_times_index")
-        grp        = fid["general/extracellular_ephys/electrodes"]
-        ede_labels = String.(read(grp["location"]))
-        main_ch    = Int.(read(fid["units/electrodes"])) .+ 1
-        regions    = ede_labels[main_ch]
+        spk_times = read_ragged(fid, "units/spike_times",
+                                      "units/spike_times_index")
+        n_units   = length(spk_times)
 
-        # DV depth per unit — try DV column first (mm re bregma), then y (µm or raw)
-        depths = if haskey(grp, "DV")
-            Float64.(read(grp["DV"]))[main_ch]
-        elseif haskey(grp, "y")
-            Float64.(read(grp["y"]))[main_ch]
+        # ── Electrode table (optional) ────────────────────────────────────────
+        has_elec_table = _h5_haskey(fid, "general/extracellular_ephys/electrodes")
+        ede_labels = has_elec_table ?
+            String.(read(fid["general/extracellular_ephys/electrodes/location"])) :
+            String[]
+
+        # ── Unit → electrode mapping ──────────────────────────────────────────
+        # Different pipelines use different key names; try each in order.
+        elec_key = findfirst(k -> _h5_haskey(fid, k),
+                             ["units/electrodes",
+                              "units/electrode",
+                              "units/peak_channel_id",
+                              "units/max_electrode"])
+        main_ch = if !isnothing(elec_key) && !isempty(ede_labels)
+            raw = Int.(read(fid[["units/electrodes",
+                                  "units/electrode",
+                                  "units/peak_channel_id",
+                                  "units/max_electrode"][elec_key]]))
+            # indices may be 0-based or 1-based — clamp to valid range
+            raw_1 = raw .+ 1
+            any(>(length(ede_labels)), raw_1) ? raw : raw_1   # keep 0-based if 1-based OOB
         else
-            fill(NaN, length(spk_times))
+            nothing
         end
 
-        println("  $(basename(filepath)): $(length(spk_times)) units")
+        # ── Region labels ─────────────────────────────────────────────────────
+        regions = if !isnothing(main_ch) && !isempty(ede_labels)
+            ede_labels[clamp.(main_ch, 1, length(ede_labels))]
+        elseif _h5_haskey(fid, "units/location")
+            String.(read(fid["units/location"]))
+        else
+            @warn "$(basename(filepath)): no region information found; labelling all units 'unknown'"
+            fill("unknown", n_units)
+        end
+
+        # ── DV depth per unit ─────────────────────────────────────────────────
+        elec_grp_path = "general/extracellular_ephys/electrodes"
+        depths = if !isnothing(main_ch) && has_elec_table
+            grp = fid[elec_grp_path]
+            col = findfirst(c -> haskey(grp, c), ["DV", "y", "depth"])
+            isnothing(col) ? fill(NaN, n_units) :
+                Float64.(read(grp[["DV","y","depth"][col]]))[clamp.(main_ch, 1, length(ede_labels))]
+        elseif _h5_haskey(fid, "units/depth")
+            Float64.(read(fid["units/depth"]))
+        else
+            fill(NaN, n_units)
+        end
+
+        println("  $(basename(filepath)): $n_units units")
         return UnitInfo(spk_times, regions, depths, basename(filepath))
     end
+end
+
+# HDF5 throws when calling haskey on a path whose intermediate group exists but
+# is empty (no children).  Walk component-by-component to avoid the crash.
+function _h5_haskey(fid, path::AbstractString)::Bool
+    isempty(path) && return false
+    current = ""
+    for part in split(path, '/')
+        isempty(part) && continue
+        current = isempty(current) ? part : current * "/" * part
+        try
+            haskey(fid, current) || return false
+        catch
+            return false
+        end
+    end
+    return true
 end
 
 function _load_events_file(filepath::AbstractString,
                             spec::EventSpec)::EventInfo
     h5open(filepath, "r") do fid
-        haskey(fid, spec.start) ||
+        _h5_haskey(fid, spec.start) ||
             error("Event start key '$(spec.start)' not found in $(basename(filepath))")
         t_start  = Float64.(read(fid[spec.start]))
-        has_stop = !isempty(spec.stop) && haskey(fid, spec.stop)
+        has_stop = !isempty(spec.stop) && _h5_haskey(fid, spec.stop)
         t_stop   = has_stop ? Float64.(read(fid[spec.stop])) :
                               fill(NaN, length(t_start))
         dur_str  = has_stop ?

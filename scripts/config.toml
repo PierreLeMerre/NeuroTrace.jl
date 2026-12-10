@@ -8,9 +8,10 @@
 # Path to a single .nwb file  OR  a directory containing multiple .nwb files.
 # When a directory is given, all .nwb files in it are loaded and stacked.
 
-# data_path = "/Volumes/MorseSSD/NPX_Database/frozen_Aversion_Nat_Submission/216300_20200518-probe0.nwb"
+#data_path = "/Volumes/MorseSSD/NPX_External_Databases/Musall/NWB/Animal10_Session1_Summary.nwb"
 
 data_path = "/Volumes/MorseSSD/NPX_External_Databases/Musall/NWB/"
+#data_path = "/Volumes/MorseSSD/NPX_External_Databases/Zheng/dandiset000207/"
 
 # other options
 # data_path = "/Volumes/T7/NWB_Joana/NWB/"   # ← whole folder
@@ -33,12 +34,22 @@ data_path = "/Volumes/MorseSSD/NPX_External_Databases/Musall/NWB/"
 #   start = "intervals/trials/imec_stim_on"
 #   start = "intervals/trials/imec_reward_on"
 #   start = "intervals/trials/first_move_time"
+#   start = "intervals/encoding_table/start_time"
+
 
 [[events]]
 label = "Trial start"
 start = "intervals/trials/start_time"
-stop  = "intervals/trials/stop_time"
+stop  = "intervals/trials/start_time"
 color = "#000000"
+
+
+#[[events]]
+#label = "Trial start"
+#start = "/stimulus/presentation/StimulusPresentation/timestamps"
+#stop  = "/stimulus/presentation/StimulusPresentation/timestamps"
+#color = "#000000"
+
 
 #[[events]]
 #label = "Pure Tone"
@@ -53,8 +64,8 @@ color = "#000000"
 #color = "#2196F3"
 
 # ── PERI-EVENT WINDOW ─────────────────────────────────────────────────────────
-win_start = -1.0    # seconds before event
-win_stop  =  2.0    # seconds after  event
+win_start = -3.0    # seconds before event
+win_stop  =  3.0    # seconds after  event
 psth_bin  =  0.005   # bin width (s)
 
 # ── Z-score baseline ──────────────────────────────────────────────────────────
