@@ -512,8 +512,12 @@ function unit_keep_masks(units::Vector{UnitInfo};
         # ── firing rate filter ──────────────────────────────────────────────
         if min_firing_rate > 0
             all_spk = vcat(ui.spike_times...)
-            dur     = isempty(all_spk) ? 1.0 :
-                      max(maximum(all_spk) - minimum(all_spk), 1.0)
+            dur     = if isempty(all_spk)
+                1.0
+            else
+                lo, hi = extrema(all_spk)
+                max(hi - lo, 1.0)
+            end
             for u in 1:n
                 keep[u] &= (length(ui.spike_times[u]) / dur) >= min_firing_rate
             end
@@ -684,9 +688,23 @@ function _load_units_file(filepath::AbstractString)::UnitInfo
                                   "units/electrode",
                                   "units/peak_channel_id",
                                   "units/max_electrode"][elec_key]]))
-            # indices may be 0-based or 1-based — clamp to valid range
+            # Indices may be 0-based or 1-based, depending on the pipeline.
+            # A literal 0 can only occur in a 0-based scheme, so that's the
+            # strongest signal; failing that, an out-of-range shifted value
+            # means the array must already be 1-based. Only when neither
+            # signal is conclusive do we fall back to guessing (and say so).
             raw_1 = raw .+ 1
-            any(>(length(ede_labels)), raw_1) ? raw : raw_1   # keep 0-based if 1-based OOB
+            if any(iszero, raw)
+                raw_1
+            elseif any(>(length(ede_labels)), raw_1)
+                raw
+            else
+                @warn "$(basename(filepath)): could not unambiguously determine whether " *
+                      "electrode indices are 0- or 1-based (no zero index present, and " *
+                      "shifting by +1 stays in range). Assuming 0-based — verify region/depth " *
+                      "assignment if it looks off."
+                raw_1
+            end
         else
             nothing
         end
@@ -838,6 +856,9 @@ function _load_probes_file(filepath::AbstractString)::Vector{ProbeInfo}
             try
                 String.(read(grp["group"]))
             catch
+                @warn "$(basename(filepath)): failed to read electrode 'group' references; " *
+                      "treating all channels as a single probe 'probe0'. A genuinely " *
+                      "multi-probe recording may be silently merged."
                 fill("probe0", size(xyz_all, 1))
             end
         else

@@ -1,0 +1,15 @@
+// Project-local override of the global "Run current Julia file" task
+// (~/.config/zed/tasks.json). Same label, so Cmd+Enter still triggers it,
+// but this version also opens newly-saved figures (scripts/config.toml
+// save_path) as Zed tabs after the run finishes.
+[
+  {
+    "label": "Run current Julia file",
+    "command": "bash",
+    "args": [
+      "-c",
+      "OUTDIR=\"/Users/pierre/Documents/Julia/Neurotrace/output\"; mkdir -p \"$OUTDIR\"; STAMP=\"$OUTDIR/.last_run\"; touch \"$STAMP\"; julia \"$ZED_FILE\"; find \"$OUTDIR\" -name '*.png' -newer \"$STAMP\" -exec open -a Zed {} \\;"
+    ],
+    "reveal": "always"
+  }
+]

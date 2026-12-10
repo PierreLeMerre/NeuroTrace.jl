@@ -1,10 +1,9 @@
 # ============================================================================
 #  Explore_data.jl  —  NeuroTrace session explorer
-#  Run cell-by-cell in VSCode (Shift+Enter) or whole file (Ctrl+F5).
-#  Each `# %%` comment marks a VSCode cell boundary.
+#  Run as a whole file (Ctrl+F5 / include), not cell-by-cell.
 # ============================================================================
 
-# %% ── Configuration (edit before running) ──────────────────────────────────
+# ── Configuration (edit before running) ─────────────────────────────────────
 # data_path and unit filters come from config.toml.
 # Events are defined in config.toml via [[events]] blocks — edit there.
 # The settings below are specific to the session-overview view.
@@ -15,7 +14,7 @@ BIN_SZ     = 0.10   # population firing-rate bin width (s)
 
 # Region colors come from the Allen atlas — no need to specify them manually.
 
-# %% ── Dependencies ──────────────────────────────────────────────────────────
+# ── Dependencies ─────────────────────────────────────────────────────────────
 
 import Pkg
 Pkg.activate(joinpath(@__DIR__, ".."))
@@ -29,7 +28,7 @@ using NeuroTrace.IO:       load_config, load_units, load_events, filter_units,
                            load_atlas, region_display_labels, region_color_map
 using NeuroTrace.Analysis: simple_raster_units, _histcount
 
-# %% ── Load config, atlas and all sessions ───────────────────────────────────
+# ── Load config, atlas and all sessions ──────────────────────────────────────
 
 cfg       = load_config(joinpath(@__DIR__, "config.toml"))
 atlas     = load_atlas()
@@ -47,7 +46,7 @@ println("$(length(all_units)) session(s) loaded.")
 # all_ev_by_type[k][j] → EventInfo with t_start, t_stop, label, color, session_id
 all_ev_by_type = load_events(cfg.data_path, cfg.events)
 
-# %% ── Plot one figure per session ───────────────────────────────────────────
+# ── Plot one figure per session ──────────────────────────────────────────────
 
 for ui in all_units
 

@@ -5,16 +5,16 @@
 #    row 1 → raster   (trials × time)
 #    row 2 → PSTH     (firing rate vs time)
 #
-#  Run cell-by-cell in VSCode (Shift+Enter) or whole file (Ctrl+F5).
+#  Run as a whole file (Ctrl+F5 / include), not cell-by-cell.
 # ============================================================================
 
-# %% ── Configuration ─────────────────────────────────────────────────────────
+# ── Configuration ────────────────────────────────────────────────────────────
 # data_path, events and unit filters come from config.toml.
 
 SESSION_IDX = 1    # which session to use (1 = first file, 2 = second, …)
-UNIT_IDX    = 10   # row index in the region-sorted, filtered unit list of that session
+UNIT_IDX    = 1   # row index in the region-sorted, filtered unit list of that session
 
-# %% ── Dependencies ──────────────────────────────────────────────────────────
+# ── Dependencies ──────────────────────────────────────────────────────────────
 
 import Pkg
 Pkg.activate(joinpath(@__DIR__, ".."))
@@ -28,7 +28,7 @@ using NeuroTrace.IO:       load_config, load_units, load_events, filter_units,
                            load_atlas, region_display_labels, region_color_map
 using NeuroTrace.Analysis: simple_raster, simple_PSTH
 
-# %% ── Load config, atlas, units and events ───────────────────────────────────
+# ── Load config, atlas, units and events ─────────────────────────────────────
 
 cfg   = load_config(joinpath(@__DIR__, "config.toml"))
 atlas = load_atlas()
@@ -70,7 +70,7 @@ println("Events  : $n_ev_types type(s)  " *
 spk        = spk_sorted[UNIT_IDX]
 unit_label = "$(ui.session_id)  ·  unit $UNIT_IDX  [$unit_region]"
 
-# %% ── Compute raster + PSTH for each event type ─────────────────────────────
+# ── Compute raster + PSTH for each event type ────────────────────────────────
 
 rast_panels = Plots.Plot[]
 psth_panels = Plots.Plot[]
@@ -115,7 +115,7 @@ for (k, ev_list) in enumerate(all_ev_by_type)
     push!(psth_panels, psth_plt)
 end
 
-# %% ── Compose: [rast1 rast2 … ; psth1 psth2 …] ──────────────────────────────
+# ── Compose: [rast1 rast2 … ; psth1 psth2 …] ─────────────────────────────────
 # grid(2, N) fills row-major, so passing rast panels first then psth panels
 # gives the raster row on top and PSTH row on the bottom across all columns.
 

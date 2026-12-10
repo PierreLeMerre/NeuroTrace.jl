@@ -195,13 +195,15 @@ function simple_PSTH(spk_times::AbstractVector{<:Real},
 
     # --- Single-pass spike collection ---
     # Collect ALL centred spike times from every trial at once.
-    # Pre-allocating with sizehint! avoids repeated array resizing.
     all_centered = Float64[]
-    sizehint!(all_centered, length(spk_times) * length(event_times) ÷ max(1,
-              round(Int, (spk_times[end] - spk_times[1]) / (stop - start))))
-    for ev in event_times
-        centered = spk_times .- ev
-        append!(all_centered, centered[(centered .> start) .& (centered .≤ stop)])
+    if !isempty(spk_times)
+        # Pre-allocating with sizehint! avoids repeated array resizing.
+        sizehint!(all_centered, length(spk_times) * length(event_times) ÷ max(1,
+                  round(Int, (spk_times[end] - spk_times[1]) / (stop - start))))
+        for ev in event_times
+            centered = spk_times .- ev
+            append!(all_centered, centered[(centered .> start) .& (centered .< stop)])
+        end
     end
 
     # One histogram call for all trials
@@ -528,7 +530,7 @@ function bin_spikes(units::SpikeUnits;
 
     for (u, spikes) in enumerate(units.spike_times)
         for t in spikes
-            t < t_start || t > t_stop && continue
+            (t < t_start || t > t_stop) && continue
             b = clamp(ceil(Int, (t - t_start) / bin_size), 1, n_bins)
             counts[u, b] += 1
         end

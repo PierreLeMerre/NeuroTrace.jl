@@ -2,6 +2,12 @@
 #  NeuroTrace experiment configuration
 #  Loaded by all scripts (Population_heatmap, Explore_data, Unit_raster_psth).
 #  Edit this file to switch experiments — scripts themselves stay untouched.
+#
+#  NOTE: in TOML, every "key = value" line belongs to the most recently
+#  opened [[events]] table until another table header appears — so the
+#  [[events]] block(s) MUST come LAST in this file, after all the scalar
+#  settings below. Otherwise settings like win_start/win_stop silently get
+#  swallowed into the events table and load_config falls back to defaults.
 # ============================================================================
 
 #── DATA PATH ─────────────────────────────────────────────────────────
@@ -9,12 +15,65 @@
 # When a directory is given, all .nwb files in it are loaded and stacked.
 
 #data_path = "/Volumes/MorseSSD/NPX_External_Databases/Musall/NWB/Animal10_Session1_Summary.nwb"
-
 data_path = "/Volumes/MorseSSD/NPX_External_Databases/Musall/NWB/"
+#data_path = "/Volumes/MorseSSD/NPX_External_Databases/Keles/dandiset000623/"
 #data_path = "/Volumes/MorseSSD/NPX_External_Databases/Zheng/dandiset000207/"
 
 # other options
 # data_path = "/Volumes/T7/NWB_Joana/NWB/"   # ← whole folder
+
+# ── PERI-EVENT WINDOW ─────────────────────────────────────────────────────────
+win_start = -3.0    # seconds before event
+win_stop  =  3.0    # seconds after  event
+psth_bin  =  0.005   # bin width (s)
+
+# ── Z-score baseline ──────────────────────────────────────────────────────────
+# All bins where t < baseline_stop are used as the baseline for z-scoring.
+baseline_stop = 0.0
+
+# ── Smoothing and display ─────────────────────────────────────────────────────
+smooth_sigma = 3.0   # Gaussian kernel width in bins (actual time = sigma × psth_bin)
+zlim         = 3.0   # colour saturation for z-scored panels (±σ)
+
+# ── Unit filters ──────────────────────────────────────────────────────────────
+# Minimum mean firing rate to keep a unit (Hz).
+# Computed over the full session duration (first spike → last spike).
+# Set to 0 to disable.
+min_firing_rate = 0.01
+
+# Brain regions to include. Leave empty to include ALL regions.
+# Example: regions = ["MOs", "FRP", "ACAd", "ACAv", "PL", "ILA", "ORBm", "ORBvl", "ORBl", "AId", "AIv"]
+regions = []
+
+# ── Region colors ─────────────────────────────────────────────────────────────
+# Custom hex colors for brain region display.
+# Leave empty to use Allen atlas colors (default).
+# If fewer colors than regions, the list is cycled.
+# Example: region_colors = ["#E64B35", "#4DBBD5", "#00A087", "#3C5488"]
+#region_colors = ["#92A691", "#4B6A2E", "#D2D3A1", "#B57E46", "#CE6161", "#9F453B", "#5A8DAF", "#3D6884", "#505770", "#BA80B6", "#775B8A"]
+region_colors = []
+
+
+# ── 3D brain visualization ────────────────────────────────────────────────────
+# Path to the folder containing Allen CCF .obj mesh files.
+# Leave commented out to use the meshes bundled with NeuroTrace (assets/structure_meshes/).
+# mesh_path = "/path/to/structure_meshes"
+
+# Transparency of region meshes (0 = invisible, 1 = opaque).
+brain_alpha = 0.15
+
+# ── PFC flatmap (PFC_flatmap.jl) ──────────────────────────────────────────────
+# Folder holding anno_U_filled.nrrd, anno_V_filled.nrrd and flatmap_PFC_template.svg
+# (from the Allen_CCF_Julia repo).
+flatmap_path = "/Users/pierre/Documents/Julia/Allen_CCF_Julia/utils"
+
+# ── Figure saving ─────────────────────────────────────────────────────────────
+# Directory where figures are saved.  Leave empty to only display, not save.
+# The directory is created automatically if it doesn't exist.
+save_path = "/Users/pierre/Documents/Julia/Neurotrace/output"
+
+# File format for saved figures.  Supported: png, pdf, svg
+save_format = "png"
 
 #── EVENTS ───────────────────────────────────────────────────────────────────
 # Each [[events]] block defines one event type.
@@ -27,6 +86,10 @@ data_path = "/Volumes/MorseSSD/NPX_External_Databases/Musall/NWB/"
 #
 # Multiple [[events]] blocks → multiple columns in Population_heatmap & Unit_raster_psth.
 # Unit ordering in the heatmap is always derived from the first [[events]] block.
+#
+# IMPORTANT: keep [[events]] block(s) at the END of this file — any scalar
+# key = value line after a [[events]] header gets folded into that events
+# table by the TOML parser, not treated as a top-level setting.
 #
 # Other common start paths (comment/uncomment as needed):
 #   start = "stimulus/presentation/AudStim_10kHz/timestamps"
@@ -62,57 +125,3 @@ color = "#000000"
 #start = "stimulus/presentation/passive_bluenoise/timestamps"
 #stop  = "stimulus/presentation/passive_bluenoise/timestamps"
 #color = "#2196F3"
-
-# ── PERI-EVENT WINDOW ─────────────────────────────────────────────────────────
-win_start = -3.0    # seconds before event
-win_stop  =  3.0    # seconds after  event
-psth_bin  =  0.005   # bin width (s)
-
-# ── Z-score baseline ──────────────────────────────────────────────────────────
-# All bins where t < baseline_stop are used as the baseline for z-scoring.
-baseline_stop = 0.0
-
-# ── Smoothing and display ─────────────────────────────────────────────────────
-smooth_sigma = 3.0   # Gaussian kernel width in bins (actual time = sigma × psth_bin)
-zlim         = 3.0   # colour saturation for z-scored panels (±σ)
-
-# ── Unit filters ──────────────────────────────────────────────────────────────
-# Minimum mean firing rate to keep a unit (Hz).
-# Computed over the full session duration (first spike → last spike).
-# Set to 0 to disable.
-min_firing_rate = 0.01
-
-# Brain regions to include. Leave empty to include ALL regions.
-# Example: regions = [["MOs", "FRP", "ACAd", "ACAv", "PL", "ILA", "ORBm", "ORBvl", "ORBl", "AId", "AIv"]]
-regions = []
-
-# ── Region colors ─────────────────────────────────────────────────────────────
-# Custom hex colors for brain region display.
-# Leave empty to use Allen atlas colors (default).
-# If fewer colors than regions, the list is cycled.
-# Example: region_colors = ["#E64B35", "#4DBBD5", "#00A087", "#3C5488"]
-#region_colors = ["#92A691", "#4B6A2E", "#D2D3A1", "#B57E46", "#CE6161", "#9F453B", "#5A8DAF", "#3D6884", "#505770", "#BA80B6", "#775B8A"]
-region_colors = []
-
-
-# ── 3D brain visualization ────────────────────────────────────────────────────
-# Path to the folder containing Allen CCF .obj mesh files.
-# Leave commented out to use the meshes bundled with NeuroTrace (assets/structure_meshes/).
-# mesh_path = "/path/to/structure_meshes"
-
-# Transparency of region meshes (0 = invisible, 1 = opaque).
-brain_alpha = 0.15
-
-# ── PFC flatmap (PFC_flatmap.jl) ──────────────────────────────────────────────
-# Folder holding anno_U_filled.nrrd, anno_V_filled.nrrd and flatmap_PFC_template.svg
-# (from the Allen_CCF_Julia repo).
-flatmap_path = "/Users/pierre/Documents/Julia/Allen_CCF_Julia/utils"
-
-# ── Figure saving ─────────────────────────────────────────────────────────────
-# Directory where figures are saved.  Leave empty to only display, not save.
-# The directory is created automatically if it doesn't exist.
-# save_path = "/Users/pierre/Desktop"
-save_path = ""
-
-# File format for saved figures.  Supported: png, pdf, svg
-save_format = "png"

@@ -8,16 +8,16 @@
 #    row 2 → ZETA deviation curve  (raw + mean null ± 2 SD)
 #    row 3 → instantaneous firing rate (IFR, baseline + post-event)
 #
-#  Run cell-by-cell in VSCode (Shift+Enter) or whole file (Ctrl+F5).
+#  Run as a whole file (Ctrl+F5 / include), not cell-by-cell.
 # ============================================================================
 
-# %% ── Controls ───────────────────────────────────────────────────────────────
+# ── Controls ──────────────────────────────────────────────────────────────────
 
 SESSION_IDX = 1    # which session (1 = first file, 2 = second, …)
 UNIT_IDX    = 10   # row in the region-sorted, filtered unit list for that session
 RESAMP_NUM  = 200  # jitter resamplings (100 = fast / exploratory, 200+ = publication)
 
-# %% ── Dependencies ───────────────────────────────────────────────────────────
+# ── Dependencies ──────────────────────────────────────────────────────────────
 
 import Pkg
 Pkg.activate(joinpath(@__DIR__, ".."))
@@ -32,7 +32,7 @@ using NeuroTrace.IO:       load_config, load_units, load_events, filter_units,
 using NeuroTrace.Analysis: simple_raster
 using ZetaJu: zetatest, ifr
 
-# %% ── Load config, atlas, units and events ───────────────────────────────────
+# ── Load config, atlas, units and events ─────────────────────────────────────
 
 cfg   = load_config(joinpath(@__DIR__, "config.toml"))
 atlas = load_atlas()
@@ -76,7 +76,7 @@ println("Events  : $n_ev_types type(s)  " *
 spk        = Float64.(spk_sorted[UNIT_IDX])
 unit_label = "$(ui.session_id)  ·  unit $UNIT_IDX  [$unit_region]"
 
-# %% ── Build panels for each event type ──────────────────────────────────────
+# ── Build panels for each event type ─────────────────────────────────────────
 
 rast_panels = Plots.Plot[]
 dev_panels  = Plots.Plot[]
@@ -191,7 +191,7 @@ for (k, ev_list) in enumerate(all_ev_by_type)
     push!(ifr_panels,  ifr_plt)
 end
 
-# %% ── Compose: [rast1 rast2 … ; dev1 dev2 … ; ifr1 ifr2 …] ─────────────────
+# ── Compose: [rast1 rast2 … ; dev1 dev2 … ; ifr1 ifr2 …] ──────────────────────
 # The deviation row has its own x-axis (stitched trial time 0→dblUseMaxDur)
 # and cannot be linked to the raster/IFR rows — no link=:x.
 

@@ -65,4 +65,33 @@ end
         @test length(bin_times) == 3
     end
 
+    @testset "bin_spikes excludes out-of-range spikes" begin
+        # -2.0 and 10.0 are outside [t_start, t_stop] = [0.0, 3.0] and must
+        # not be binned (regression test for an operator-precedence bug that
+        # let spikes before t_start leak into bin 1).
+        units = SpikeUnits([1], [[-2.0, 0.5, 1.5, 2.5, 10.0]])
+        counts, _ = Analysis.bin_spikes(units; bin_size = 1.0, t_start = 0.0, t_stop = 3.0)
+
+        @test sum(counts) == 3
+        @test counts[1, 1] == 1   # bin [0,1) holds only the 0.5 spike
+    end
+
+    @testset "simple_PSTH handles a unit with no spikes" begin
+        rate, t = Analysis.simple_PSTH(Float64[], [0.0, 1.0, 2.0], 0.1, -0.5, 0.5)
+
+        @test length(rate) == length(t)
+        @test all(rate .== 0.0)
+    end
+
+    @testset "filter_units firing-rate duration uses true session span" begin
+        # Unit order matters: the first unit's spikes are neither the session's
+        # earliest nor its latest, so vcat(spike_times...)[1]/[end] would give
+        # a wrong (and here, negative → floored to 1.0 s) duration estimate.
+        units = [UnitInfo([[5.0, 5.1], [0.0, 0.1]], ["r1", "r2"], [NaN, NaN], "session1")]
+
+        # True duration is 5.1 s, giving ~0.39 Hz for both units — below 1.5 Hz.
+        filtered = filter_units(units; min_firing_rate = 1.5)
+        @test isempty(filtered)
+    end
+
 end

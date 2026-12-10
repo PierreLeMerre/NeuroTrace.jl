@@ -6,14 +6,13 @@
 #  using the first event type — the same ordering is applied to all columns
 #  so cross-event comparisons are straightforward.
 #
-#  Run cell-by-cell in VSCode (Shift+Enter) or whole file (Ctrl+F5).
 # ============================================================================
 
-# %% ── Configuration ─────────────────────────────────────────────────────────
+# ── Configuration ────────────────────────────────────────────────────────────
 # All parameters live in config.toml (same directory as this script).
 # Edit that file — do not hardcode values here.
 
-# %% ── Dependencies ──────────────────────────────────────────────────────────
+# ── Dependencies ──────────────────────────────────────────────────────────────
 
 import Pkg
 Pkg.activate(joinpath(@__DIR__, ".."))
@@ -29,7 +28,7 @@ using NeuroTrace.IO:       load_config, load_units, load_events, filter_units,
 using NeuroTrace.Analysis: population_psth_multi, zscore_psth, smooth_psth, peak_sort,
                            zeta_pvalues
 
-# %% ── Load config ────────────────────────────────────────────────────────────
+# ── Load config ───────────────────────────────────────────────────────────────
 
 cfg = load_config(joinpath(@__DIR__, "config.toml"))
 
@@ -45,7 +44,7 @@ USE_ZETA    = false   # false → skip ZETA entirely (faster, keeps all units)
 ZETA_ALPHA  = 0.05   # significance threshold for unit filtering
 ZETA_RESAMP = 100    # jitter resamplings (100 = fast / exploratory, 200+ = publication)
 
-# %% ── Load atlas, filter units and events ───────────────────────────────────
+# ── Load atlas, filter units and events ──────────────────────────────────────
 
 atlas = load_atlas()
 units = filter_units(load_units(cfg.data_path), cfg, atlas)
@@ -60,7 +59,7 @@ n_units_total  = sum(length(u.spike_times) for u in units)
 println("Total units : $n_units_total across $(length(units)) session(s)")
 println("Event types : $n_ev_types  ($(join([s.label for s in cfg.events], ", ")))")
 
-# %% ── ZETA filtering (optional, computed on event type 1) ───────────────────
+# ── ZETA filtering (optional, computed on event type 1) ──────────────────────
 
 if USE_ZETA
     println("Running ZETA tests on '$(cfg.events[1].label)' " *
@@ -96,7 +95,7 @@ else
     sig_latencies  = fill(NaN, n_units_total)
 end
 
-# %% ── Region sort (depth-first, matching Explore_data.jl) ───────────────────
+# ── Region sort (depth-first, matching Explore_data.jl) ──────────────────────
 #
 # Sort all units by DV depth (superficial → deep) so the heatmap rows follow
 # probe order rather than alphabetical region order.  Contiguous region runs
@@ -127,7 +126,7 @@ boundaries = [row_hi for (_, _, row_hi) in region_runs]
 
 println("Regions (depth order) : ", join(unique(ylab), " → "))
 
-# %% ── Compute PSTH matrices for every event type ────────────────────────────
+# ── Compute PSTH matrices for every event type ───────────────────────────────
 #
 # Each event type gets its own z-score baseline (pre-event window).
 # Neuron ordering is always derived from event type 1 so columns are
@@ -152,7 +151,7 @@ end
 
 n_units = size(all_mat_reg[1], 1)
 
-# %% ── Smooth + intra-block peak sort (ordering always from event type 1) ────
+# ── Smooth + intra-block peak sort (ordering always from event type 1) ───────
 
 println("Smoothing (σ = $SMOOTH_SIGMA bins = " *
         "$(round(SMOOTH_SIGMA * PSTH_BIN * 1000; digits=1)) ms) …")
@@ -178,7 +177,7 @@ lat_sorted = lat_reg[intra_idx]
 
 println("Done. Matrix size: $(size(all_mat_reg[1])) (units × bins)")
 
-# %% ── Save helper ───────────────────────────────────────────────────────────
+# ── Save helper ──────────────────────────────────────────────────────────────
 
 function _save(fig, stem)
     isempty(cfg.save_path) && return
@@ -188,7 +187,7 @@ function _save(fig, stem)
     println("Saved: $out")
 end
 
-# %% ── Plot helpers ───────────────────────────────────────────────────────────
+# ── Plot helpers ──────────────────────────────────────────────────────────────
 
 _event_line!(p; color=:black) =
     vline!(p, [0.0]; color=color, lw=1.2, ls=:dash, label=false)
@@ -196,7 +195,7 @@ _event_line!(p; color=:black) =
 _region_lines!(p, bs; color=:black) =
     (for b in bs; hline!(p, [b + 0.5]; color=color, lw=0.8, label=false); end)
 
-# %% ── Region bar geometry ────────────────────────────────────────────────────
+# ── Region bar geometry ───────────────────────────────────────────────────────
 #
 # The bar is embedded directly inside each heatmap's coordinate space, to the
 # left of WIN_START.  Because it shares the same y-axis as the image, row
@@ -212,7 +211,7 @@ x_lo    = WIN_START - bar_dx - bar_gap                # shared left xlim for all
 _tick_step  = (WIN_STOP - WIN_START) ≤ 4 ? 0.5 : 1.0
 _xtick_vals = collect(WIN_START:_tick_step:WIN_STOP)
 
-# %% ── Heatmap panels (one per event type) ───────────────────────────────────
+# ── Heatmap panels (one per event type) ──────────────────────────────────────
 
 panels = Plots.Plot[]
 
@@ -280,7 +279,7 @@ for k in 1:n_ev_types
     push!(panels, p)
 end
 
-# %% ── Compose: N equal-width heatmap columns (region bar embedded in each) ───
+# ── Compose: N equal-width heatmap columns (region bar embedded in each) ────
 
 session_str = join(unique([u.session_id for u in units_filtered]), ", ")
 
@@ -293,7 +292,3 @@ display(fig)
 
 ev_labels = join([replace(s.label, " " => "-") for s in cfg.events], "_")
 _save(fig, "heatmap_$ev_labels")
-
-
-
-
